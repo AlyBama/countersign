@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CounterSign — two-way sign language at the counter</title>
+<meta name="description" content="A two-way counter for Deaf customers: sign at the camera, text appears for staff; staff reply, a signing avatar signs it back. Built on the Sign-Speak API for the IRIS 5 Hackathon." />
+<style>
+  :root{
+    --bg:#0b1020; --panel:#141b31; --panel2:#1b2440; --line:#26304d;
+    --ink:#eef2ff; --muted:#9aa6c7; --accent:#4ade80; --warn:#fbbf24; --bad:#f87171; --tent:#8b96b5;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(1200px 600px at 15% -10%, #17224a 0%, var(--bg) 55%) fixed;
+    color:var(--ink); font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    display:flex; flex-direction:column; min-height:100vh;
+  }
+  header{display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;letter-spacing:.2px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 4px rgba(248,113,113,.15)}
+  .dot.on{background:var(--accent);box-shadow:0 0 0 4px rgba(74,222,128,.15)}
+  .pill{font-size:13px;color:var(--muted);border:1px solid var(--line);padding:5px 10px;border-radius:999px;background:var(--panel)}
+  .spacer{flex:1}
+  button{font:inherit;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:10px 16px;cursor:pointer}
+  button:hover{border-color:#3a4670}
+  button.primary{background:linear-gradient(180deg,#3ddc84,#22b364);border-color:transparent;color:#04220f;font-weight:700}
+  button.ghost{background:transparent}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  main{flex:1;display:grid;grid-template-columns:1.15fr 1fr;gap:16px;padding:16px 20px}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .pane{background:var(--panel);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+  .pane h2{margin:0;padding:12px 16px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  .pane .body{padding:14px 16px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0}
+  .camwrap{position:relative;border-radius:14px;overflow:hidden;background:#05070f;aspect-ratio:16/9}
+  video{width:100%;height:100%;object-fit:cover;display:block}
+  .caption{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:16px 18px;
+    font-size:clamp(22px,2.4vw,34px);line-height:1.3;font-weight:600;min-height:120px;flex:1;overflow:auto}
+  .caption .tent{color:var(--tent);font-weight:500}
+  .caption .hint{color:var(--muted);font-weight:400;font-size:18px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  textarea{width:100%;min-height:92px;resize:vertical;border-radius:14px;border:1px solid var(--line);background:#0e1428;color:var(--ink);padding:14px;font:inherit;font-size:18px}
+  .quick{display:flex;gap:8px;flex-wrap:wrap}
+  .quick button{font-size:14px;padding:8px 12px;border-radius:999px;background:#101833}
+  .avatarwrap{position:relative;border-radius:14px;overflow:hidden;background:#05070f;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+  .avatarwrap .ph{color:var(--muted);font-size:15px;text-align:center;padding:20px}
+  .badge{position:absolute;top:10px;left:10px;font-size:12px;background:rgba(6,10,20,.72);border:1px solid var(--line);padding:4px 9px;border-radius:999px;color:var(--muted)}
+  footer{border-top:1px solid var(--line);padding:10px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+  .log{max-height:110px;overflow:auto;font-size:13px;line-height:1.5;min-width:280px;flex:1}
+  .log b{color:var(--ink);font-weight:600}
+  .muted{color:var(--muted)}
+  .err{color:var(--bad)}
+  .clip{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+  input[type=url]{flex:1;min-width:200px;border-radius:10px;border:1px solid var(--line);background:#0e1428;color:var(--ink);padding:9px 12px;font:inherit;font-size:13px}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;background:#0f1730;border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  details.about{font-size:13px;color:var(--muted);max-width:340px}
+  details.about summary{cursor:pointer;color:var(--ink)}
+  a{color:#7dd3fc}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot" id="dot"></span> CounterSign</div>
+  <span class="pill" id="status">Not connected</span>
+  <span class="pill" id="timer">00:00</span>
+  <div class="spacer"></div>
+  <details class="about">
+    <summary>About &amp; AI disclosure</summary>
+    A two-way counter for Deaf customers and hearing staff. Built by Ali Helmy for the Sign-Speak IRIS 5 Hackathon
+    with an AI assistant doing the coding under his direction. Sign recognition, the signing avatar and the voice
+    all come from the <a href="https://docs.sign-speak.com/" target="_blank" rel="noopener">Sign-Speak API</a>
+    (iris.5.glance for recognition, v2 avatar for signing, default-female voice for speech).
+  </details>
+  <button class="primary" id="startBtn">Start session</button>
+  <button id="endBtn" disabled>End</button>
+</header>
+
+<main>
+  <section class="pane">
+    <h2>Customer signs — text appears here <span class="muted" id="signState"></span></h2>
+    <div class="body">
+      <div class="camwrap">
+        <video id="cam" autoplay muted playsinline></video>
+        <span class="badge" id="camBadge">camera off</span>
+      </div>
+      <div class="caption" id="caption"><span class="hint">Press “Start session”, allow the camera, then sign toward it. Words appear here as they are recognised.</span></div>
+      <div class="row">
+        <button id="speakBtn" disabled>🔊 Say it aloud</button>
+        <button class="ghost" id="clearBtn">Clear</button>
+        <span class="muted" id="conf"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane">
+    <h2>Staff reply — the avatar signs it back <span class="muted" id="avatarState"></span></h2>
+    <div class="body">
+      <div class="avatarwrap">
+        <video id="avatar" autoplay playsinline></video>
+        <div class="ph" id="avatarPh">The signing avatar appears here when the session starts.</div>
+        <span class="badge">signing avatar</span>
+      </div>
+      <textarea id="reply" placeholder="Type what you want to say. Keep it short — one idea per sentence."></textarea>
+      <div class="quick">
+        <button data-q="Hello! How can I help you today?">Hello</button>
+        <button data-q="One moment please.">One moment</button>
+        <button data-q="Can you show me your ID, please?">Show ID</button>
+        <button data-q="Please write it down.">Write it</button>
+        <button data-q="Thank you. Have a good day!">Thanks</button>
+      </div>
+      <div class="row">
+        <button class="primary" id="signBtn" disabled>Sign it ➜</button>
+        <span class="muted" id="replyState"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="log" id="log"><span class="muted">Conversation log appears here.</span></div>
+  <div class="clip">
+    <input type="url" id="clipUrl" placeholder="Sign-language video URL to translate (optional)" />
+    <button id="clipBtn">Translate clip</button>
+    <span id="clipState"></span>
+  </div>
+  <button class="ghost" id="downloadBtn">Download transcript</button>
+</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+// Publishable key: safe to ship in a browser page, capped at 120 credits per 30 days.
+const PK = "s8k_pk_e575d2425489cdfef23e81b7213b2a949049c87bb20164ff62ab34858790a863";
+const API = "https://api.sign-speak.com/v1";
+const BETA = "slr-continuous, sign-activity-detection";
+
+const $ = (id) => document.getElementById(id);
+const state = { pc:null, dc:null, callUrl:null, secret:null, t0:0, timer:null, media:null, lines:[], lastSign:"", noCam:false };
+
+const status = (t, bad) => { $("status").textContent = t; $("status").className = "pill" + (bad ? " err" : ""); };
+const toast = (m) => { const el = $("toast"); el.textContent = m; el.classList.add("show"); setTimeout(()=>el.classList.remove("show"), 2600); };
+const log = (who, text) => {
+  const t = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+  state.lines.push(`[${t}] ${who}: ${text}`);
+  const el = $("log");
+  if (state.lines.length === 1) el.innerHTML = "";
+  const div = document.createElement("div");
+  div.innerHTML = `<span class="muted">${t}</span> <b>${who}</b> ${text}`;
+  el.appendChild(div); el.scrollTop = el.scrollHeight;
+};
+
+function setCaption(finalText, tentative) {
+  const c = $("caption");
+  c.innerHTML = "";
+  if (!finalText && !tentative) { c.innerHTML = '<span class="hint">Listening for signs…</span>'; return; }
+  if (finalText) c.append(document.createTextNode(finalText + " "));
+  if (tentative) { const s = document.createElement("span"); s.className = "tent"; s.textContent = tentative; c.append(s); }
+}
+
+function send(obj) {
+  if (!state.dc || state.dc.readyState !== "open") return false;
+  state.dc.send(JSON.stringify({ event_id: crypto.randomUUID(), ...obj }));
+  return true;
+}
+
+async function start() {
+  $("startBtn").disabled = true;
+  status("Opening session…");
+  try {
+    const r = await fetch(API + "/realtime/client_secrets", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${PK}`, "Content-Type": "application/json", "Sign-Speak-Beta": BETA },
+      body: JSON.stringify({
+        session: {
+          modalities: ["slr", "slg", "asr"],
+          slr: { model:"iris.5.glance", continuous:true, eagerness:"balanced",
+                 sign_activity_detection:{ enabled:true, autotrigger:true } },
+          slg: { avatar:"v2-subject-2", size:"480p", discourse_management:true },
+          asr: { model:"asr.1" }
+        }
+      })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || j.error || ("mint " + r.status));
+    state.secret = j.client_secret.value;
+
+    const pc = new RTCPeerConnection({ iceServers: j.ice_servers || [] });
+    state.pc = pc;
+    const dc = pc.createDataChannel("sign-speak-events");
+    state.dc = dc;
+    dc.onmessage = (e) => handleEvent(JSON.parse(e.data));
+    dc.onopen = () => status("Connected — waiting for a slot");
+
+    pc.ontrack = (e) => {
+      if (e.track.kind === "video") {
+        $("avatar").srcObject = e.streams[0];
+        $("avatarPh").style.display = "none";
+      }
+    };
+
+    try {
+      state.media = await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:1280}, height:{ideal:720}, facingMode:"user" }, audio:true });
+    } catch {
+      try {
+        state.media = await navigator.mediaDevices.getUserMedia({ video:true });
+      } catch {
+        // no camera on this device: send a quiet canvas stream so the avatar
+        // direction still works, and say so plainly
+        const canvas = document.createElement("canvas");
+        canvas.width = 640; canvas.height = 360;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#05070f"; ctx.fillRect(0, 0, 640, 360);
+        state.media = canvas.captureStream(15);
+        state.noCam = true;
+      }
+    }
+    $("cam").srcObject = state.media;
+    $("camBadge").textContent = state.noCam ? "no camera — recognition off" : "camera live";
+    const a = state.media.getAudioTracks();
+    if (a.length) a.forEach(t => pc.addTrack(t, state.media)); else pc.addTransceiver("audio");
+    state.media.getVideoTracks().forEach(t => pc.addTrack(t, state.media));
+
+    const pending = [];
+    let callUrl = null;
+    const trickle = () => {
+      if (!pending.length) return;
+      const byMid = new Map(); let done = false;
+      for (const c of pending.splice(0)) {
+        if (!c || !c.candidate) { done = true; continue; }
+        if (!byMid.has(c.sdpMid)) byMid.set(c.sdpMid, []);
+        byMid.get(c.sdpMid).push("a=" + c.candidate);
+      }
+      const lines = [];
+      for (const [mid, cands] of byMid) {
+        const kind = pc.getTransceivers().find(t => t.mid === mid)?.receiver.track.kind ?? "audio";
+        lines.push(`m=${kind} 9 UDP/TLS/RTP/SAVPF 0`, `a=mid:${mid}`, ...cands);
+      }
+      if (done) lines.push("a=end-of-candidates");
+      fetch(callUrl, { method:"PATCH",
+        headers:{ Authorization:`Bearer ${state.secret}`, "Content-Type":"application/trickle-ice-sdpfrag" },
+        body: lines.join("\r\n") + "\r\n" }).catch(()=>{});
+    };
+    pc.onicecandidate = ({ candidate }) => { pending.push(candidate); if (callUrl) trickle(); };
+
+    await pc.setLocalDescription(await pc.createOffer());
+    const res = await fetch(API + "/realtime/calls", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${state.secret}`, "Content-Type": "application/sdp" },
+      body: pc.localDescription.sdp,
+    });
+    if (res.status !== 201) throw new Error("call refused: " + res.status + " " + (await res.text()).slice(0,180));
+    state.callUrl = callUrl = new URL(res.headers.get("Location"), "https://api.sign-speak.com").href;
+    await pc.setRemoteDescription({ type:"answer", sdp: await res.text() });
+    trickle();
+
+    $("endBtn").disabled = false;
+    $("signBtn").disabled = false;
+    $("dot").classList.add("on");
+    state.t0 = Date.now();
+    state.timer = setInterval(() => {
+      const s = Math.floor((Date.now() - state.t0) / 1000);
+      $("timer").textContent = String(Math.floor(s/60)).padStart(2,"0") + ":" + String(s%60).padStart(2,"0");
+    }, 1000);
+  } catch (e) {
+    status("Failed: " + e.message, true);
+    toast("Could not start the session. " + e.message);
+    $("startBtn").disabled = false;
+  }
+}
+
+function handleEvent(ev) {
+  switch (ev.type) {
+    case "session.created": status("Session created — in the waiting room"); break;
+    case "session.waiting": status("Waiting for a slot" + (ev.queue_position ? " (#" + ev.queue_position + ")" : "")); break;
+    case "session.admitted":
+      status("Live");
+      $("signState").textContent = "· watching";
+      setCaption("", "");
+      toast("Connected. Start signing.");
+      break;
+    case "sign_activity_detection.activity":
+      $("signState").textContent = ev.state === "signing" ? "· signing" : "· watching";
+      break;
+    case "slr.transcript.delta": {
+      const segs = ev.segments || [];
+      const fin = segs.filter(s => s.status === "final").map(s => s.text).join(" ");
+      const tent = segs.filter(s => s.status !== "final").map(s => s.text).join(" ");
+      setCaption(fin, tent);
+      break;
+    }
+    case "slr.transcript.done": {
+      const text = (ev.text || "").trim();
+      if (text) {
+        state.lastSign = text;
+        setCaption(text, "");
+        $("speakBtn").disabled = false;
+        $("conf").textContent = ev.confidence ? "confidence " + Number(ev.confidence).toFixed(2) : "";
+        log("Customer (signed)", text);
+      }
+      $("signState").textContent = "· watching";
+      break;
+    }
+    case "asr.transcript.done": {
+      const text = (ev.text || "").trim();
+      if (text) { log("Staff (spoken)", text); toast("Heard: " + text.slice(0, 60)); }
+      break;
+    }
+    case "slg.render.started": $("avatarState").textContent = "· signing"; break;
+    case "slg.render.done": $("avatarState").textContent = ""; break;
+    case "usage.update": if (ev.usage) $("timer").title = "billed seconds: " + ev.usage.input_seconds; break;
+    case "error": toast("Sign-Speak error: " + ((ev.error && ev.error.code) || ev.code || "unknown")); break;
+    case "session.ended": status("Session ended (" + ev.reason + ")", ev.reason !== "hung_up"); break;
+    default: break;
+  }
+}
+
+async function end() {
+  try { if (state.callUrl) await fetch(state.callUrl, { method:"DELETE", headers:{ Authorization:`Bearer ${state.secret}` } }); } catch {}
+  try { state.pc && state.pc.close(); } catch {}
+  if (state.media) state.media.getTracks().forEach(t => t.stop());
+  clearInterval(state.timer);
+  $("dot").classList.remove("on");
+  $("camBadge").textContent = "camera off";
+  $("startBtn").disabled = false;
+  $("endBtn").disabled = true;
+  $("signBtn").disabled = true;
+  status("Not connected");
+}
+
+async function speak(text) {
+  if (!text) return;
+  const r = await fetch(API + "/audio/speech", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${PK}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ input: text, voice: "default-female" }),
+  });
+  if (!r.ok) { toast("Speech failed"); return; }
+  const buf = await r.arrayBuffer();
+  new Audio(URL.createObjectURL(new Blob([buf], { type:"audio/mpeg" }))).play();
+}
+
+$("startBtn").onclick = start;
+$("endBtn").onclick = end;
+$("speakBtn").onclick = () => speak(state.lastSign);
+$("clearBtn").onclick = () => { setCaption("", ""); $("conf").textContent = ""; };
+$("signBtn").onclick = () => {
+  const text = $("reply").value.trim();
+  if (!text) { toast("Type a reply first"); return; }
+  if (!send({ type:"slg.render", text })) { toast("Not connected"); return; }
+  log("Staff (typed)", text);
+  $("replyState").textContent = "sent to the avatar";
+  setTimeout(() => $("replyState").textContent = "", 2500);
+};
+document.querySelectorAll(".quick button").forEach(b => b.onclick = () => { $("reply").value = b.dataset.q; $("reply").focus(); });
+
+$("downloadBtn").onclick = () => {
+  const blob = new Blob([state.lines.join("\n")], { type:"text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "countersign-transcript.txt";
+  a.click();
+};
+
+// clip mode: translate a recorded sign-language video by URL
+$("clipBtn").onclick = async () => {
+  const url = $("clipUrl").value.trim();
+  if (!url) return;
+  $("clipState").textContent = "starting…";
+  const r = await fetch(API + "/sign/translations", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${PK}`, "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({ model:"iris.5.glance", input:{ url }, response_format:"text" }),
+  });
+  const j = await r.json();
+  if (!r.ok) { $("clipState").textContent = "failed: " + ((j.error && j.error.code) || r.status); return; }
+  const t0 = Date.now();
+  const poll = async () => {
+    const rr = await fetch(API + "/sign/translations/" + j.id, { headers:{ Authorization:`Bearer ${PK}` } });
+    const jj = await rr.json();
+    if (jj.status === "completed") {
+      $("clipState").textContent = "done";
+      setCaption(jj.text || "", "");
+      state.lastSign = jj.text || "";
+      $("speakBtn").disabled = !jj.text;
+      log("Clip (translated)", jj.text || "");
+      return;
+    }
+    if (jj.status === "failed" || jj.status === "canceled") { $("clipState").textContent = "job " + jj.status; return; }
+    if (Date.now() - t0 > 300000) { $("clipState").textContent = "timed out"; return; }
+    $("clipState").textContent = jj.status + "…";
+    setTimeout(poll, 2500);
+  };
+  poll();
+};
+</script>
+</body>
+</html>
